@@ -6,6 +6,7 @@ interface PosterResponse {
   storagePath: string;
   theme: PosterTheme;
   imageUrl: string;
+  thumbnailUrl?: string;
 }
 
 interface ListPostersResponse {
@@ -86,6 +87,7 @@ export class SupabasePosterRepository implements IPosterRepository {
           poster.id,
           poster.imageUrl,
           poster.theme,
+          poster.thumbnailUrl ?? poster.imageUrl,
         ),
     );
 

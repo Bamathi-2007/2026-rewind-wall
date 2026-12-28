@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { CheckCircle2, ImagePlus, UploadCloud, X } from 'lucide-react';
 import { SupabaseImageStorage } from '../../services/SupabaseImageStorage';
+import { generateWebpThumbnail } from '../../services/thumbnailGenerator';
 import { useAuth } from '../../hooks/useAuth';
 import type { PosterTheme } from '../../models/Poster';
 
@@ -98,11 +99,14 @@ export default function PosterUpload({ onUploaded, onClose, simulated = false }:
       setMessage('');
       setSubmitted(false);
       setError(false);
+
+      const thumbnail = await generateWebpThumbnail(file);
       await imageStorage.upload(
         file,
         theme,
         accessToken,
         file.name,
+        thumbnail,
         setProgress,
       );
       setSubmitted(true);

@@ -120,6 +120,7 @@ export default function PosterWall({ phase, refreshKey }: PosterWallProps) {
   const [postersPerRow, setPostersPerRow] = useState(() =>
     typeof window === 'undefined' ? 5 : getPostersPerRow(window.innerWidth),
   );
+  const isWallReadable = phase !== 'countdown';
   const releasedWall = phase === 'celebration' || phase === 'public-wall';
 
   useEffect(() => {
@@ -129,7 +130,7 @@ export default function PosterWall({ phase, refreshKey }: PosterWallProps) {
   }, []);
 
   useEffect(() => {
-    if (phase === 'countdown') {
+    if (!isWallReadable) {
       return;
     }
 
@@ -159,7 +160,7 @@ export default function PosterWall({ phase, refreshKey }: PosterWallProps) {
     }
     void loadPosters();
     return () => { active = false; };
-  }, [phase, refreshKey, releasedWall, urlRefreshTick]);
+  }, [isWallReadable, refreshKey, releasedWall, urlRefreshTick]);
 
   // Periodically refresh signed URLs before 1-hour expiry on long-running sessions
   useEffect(() => {
@@ -330,7 +331,7 @@ export default function PosterWall({ phase, refreshKey }: PosterWallProps) {
                             <span className="poster-fallback" aria-label="Memory unavailable">2026</span>
                           ) : (
                             <img
-                              src={poster.imagePath}
+                              src={poster.thumbnailPath}
                               alt=""
                               width={168}
                               height={210}

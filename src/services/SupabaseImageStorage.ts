@@ -16,6 +16,7 @@ export class SupabaseImageStorage implements IImageStorage {
     theme: PosterTheme,
     accessToken: string,
     posterName = file.name,
+    thumbnail?: File,
     onProgress?: (progress: number) => void,
   ): Promise<Poster> {
     if (!accessToken) {
@@ -26,6 +27,9 @@ export class SupabaseImageStorage implements IImageStorage {
     formData.append('file', file);
     formData.append('theme', theme);
     formData.append('poster_name', posterName);
+    if (thumbnail) {
+      formData.append('thumbnail', thumbnail);
+    }
 
     const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
     const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;

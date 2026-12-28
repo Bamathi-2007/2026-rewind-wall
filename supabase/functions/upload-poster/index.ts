@@ -5,8 +5,12 @@ import { sendViaGmailApi } from "../_shared/gmailSender.ts";
 
 const BUCKET_NAME = "rewind-posters";
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
+const MAX_THUMBNAIL_SIZE = 200 * 1024;
 const REQUIRED_WIDTH = 1080;
 const REQUIRED_HEIGHT = 1350;
+const THUMBNAIL_WIDTH = 336;
+const THUMBNAIL_HEIGHT = 420;
+const STORAGE_CACHE_CONTROL = "3600";
 const UPLOAD_DEADLINE = Date.parse("2026-12-31T22:00:00+05:30");
 const ALLOWED_EMAIL_DOMAIN = "kpriet.ac.in";
 const ADMIN_EMAIL = "designclub@kpriet.ac.in";
@@ -236,11 +240,20 @@ export default {
         const formData = await req.formData();
 
         const file = formData.get("file");
+        const thumbnail = formData.get("thumbnail");
         const theme = formData.get("theme");
         const rawPosterName = formData.get("poster_name");
 
         if (!(file instanceof File)) {
           return jsonResponse("Please select an image file.", 400);
+        }
+
+        if (!(thumbnail instanceof File) || thumbnail.size === 0) {
+          return jsonResponse("Poster thumbnail is required.", 400);
+        }
+
+        if (thumbnail.size > MAX_THUMBNAIL_SIZE || thumbnail.type !== "image/webp") {
+          return jsonResponse("Poster thumbnail must be a WebP image up to 200 KB.", 400);
         }
 
         const candidatePosterName = typeof rawPosterName === "string" && rawPosterName.trim()
@@ -302,6 +315,21 @@ export default {
           );
         }
 
+        // Validate binary WebP thumbnail format and dimensions (336 × 420 px).
+        const thumbnailBytes = new Uint8Array(await thumbnail.arrayBuffer());
+        const thumbInfo = imageDimensionsFromData(thumbnailBytes);
+        if (
+          !thumbInfo ||
+          thumbInfo.type !== "webp" ||
+          thumbInfo.width !== THUMBNAIL_WIDTH ||
+          thumbInfo.height !== THUMBNAIL_HEIGHT
+        ) {
+          return jsonResponse(
+            "Poster thumbnail must be a valid 336 × 420 WebP image.",
+            400
+          );
+        }
+
         // 4. Check the upload deadline using the database.
         const { data: eventConfig, error: configError } =
           await ctx.supabaseAdmin
@@ -330,20 +358,22 @@ export default {
           return jsonResponse("Poster uploads are now closed.", 403);
         }
 
-        // 5. Create a unique storage path.
+        // 5. Create unique storage paths for original and thumbnail.
         const extension = imageInfo.type === "jpeg"
           ? "jpg"
           : imageInfo.type;
+        const assetId = crypto.randomUUID();
 
-        const storagePath =
-          `${crypto.randomUUID()}.${extension}`;
+        const storagePath = `${assetId}.${extension}`;
+        const thumbnailPath = `thumbs/${assetId}.webp`;
 
-        // 6. Upload the original image to private Supabase Storage.
+        // 6. Upload the original image to private Supabase Storage with cache headers.
         const { error: uploadError } =
           await ctx.supabaseAdmin.storage
             .from(BUCKET_NAME)
             .upload(storagePath, imageBytes, {
               contentType: expectedMimeType,
+              cacheControl: STORAGE_CACHE_CONTROL,
               upsert: false,
             });
 
@@ -352,13 +382,29 @@ export default {
           return jsonResponse("Image upload failed. Please try again.", 500);
         }
 
+        // 6b. Upload the optimized WebP thumbnail. Never leave an orphaned original.
+        const { error: thumbUploadError } =
+          await ctx.supabaseAdmin.storage
+            .from(BUCKET_NAME)
+            .upload(thumbnailPath, thumbnailBytes, {
+              contentType: "image/webp",
+              cacheControl: STORAGE_CACHE_CONTROL,
+              upsert: false,
+            });
+
+        if (thumbUploadError) {
+          console.error("Thumbnail upload error:", thumbUploadError);
+          await ctx.supabaseAdmin.storage.from(BUCKET_NAME).remove([storagePath]);
+          return jsonResponse("Thumbnail upload failed. Please try again.", 500);
+        }
+
         // Recheck the fixed deadline after storage upload and before publishing metadata.
         if (Date.now() >= UPLOAD_DEADLINE) {
           try {
             const { error: cleanupError } =
               await ctx.supabaseAdmin.storage
                 .from(BUCKET_NAME)
-                .remove([storagePath]);
+                .remove([storagePath, thumbnailPath]);
 
             if (cleanupError) {
               console.error("Storage cleanup error after upload deadline:", cleanupError);
@@ -377,6 +423,7 @@ export default {
             .from("posters")
             .insert({
               storage_path: storagePath,
+              thumbnail_path: thumbnailPath,
               theme,
               poster_name: posterName,
               designer_name: designerName,
@@ -385,17 +432,17 @@ export default {
               submitted_at: submittedAt,
               admin_email_status: "pending",
             })
-            .select("id, storage_path, theme, approval_status, submitted_at")
+            .select("id, storage_path, thumbnail_path, theme, approval_status, submitted_at")
             .single();
 
         if (insertError) {
           console.error("Poster database error:", insertError);
 
-          // Remove the uploaded image if metadata insertion fails.
+          // Remove both uploaded files if metadata insertion fails.
           const { error: cleanupError } =
             await ctx.supabaseAdmin.storage
               .from(BUCKET_NAME)
-              .remove([storagePath]);
+              .remove([storagePath, thumbnailPath]);
 
           if (cleanupError) {
             console.error("Storage cleanup error:", cleanupError);

@@ -6,6 +6,7 @@ export interface IImageStorage {
     theme: PosterTheme,
     accessToken: string,
     posterName?: string,
+    thumbnail?: File,
     onProgress?: (progress: number) => void,
   ): Promise<Poster>;
 }

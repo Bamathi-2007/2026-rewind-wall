@@ -1,6 +1,6 @@
 import { Poster, type PosterTheme } from '../models/Poster.ts';
 
-const CACHE_KEY = 'rewind-wall-poster-cache-v1';
+const CACHE_KEY = 'rewind-wall-poster-cache-v2';
 // Supabase list-posters issues 3600s signed URLs; reuse for 50 min to keep browser HTTP cache hits warm.
 const SAFE_TTL_MS = 50 * 60 * 1000;
 
@@ -8,6 +8,7 @@ interface CachedPosterEntry {
   id: string;
   theme: PosterTheme;
   imagePath: string;
+  thumbnailPath: string;
   expiresAt: number;
 }
 
@@ -42,7 +43,9 @@ function writeCache(entries: CachedPosterEntry[]) {
 }
 
 export function getCachedPosters(): Poster[] {
-  return readCache().map((entry) => new Poster(entry.id, entry.imagePath, entry.theme));
+  return readCache().map(
+    (entry) => new Poster(entry.id, entry.imagePath, entry.theme, entry.thumbnailPath || entry.imagePath),
+  );
 }
 
 export function mergeWithCachedUrls(freshPosters: Poster[]): Poster[] {
@@ -54,12 +57,13 @@ export function mergeWithCachedUrls(freshPosters: Poster[]): Poster[] {
     const cached = existing.get(poster.id);
     if (cached && cached.expiresAt > now) {
       nextEntries.push(cached);
-      return new Poster(poster.id, cached.imagePath, poster.theme);
+      return new Poster(poster.id, cached.imagePath, poster.theme, cached.thumbnailPath || cached.imagePath);
     }
     const entry: CachedPosterEntry = {
       id: poster.id,
       theme: poster.theme,
       imagePath: poster.imagePath,
+      thumbnailPath: poster.thumbnailPath || poster.imagePath,
       expiresAt: now + SAFE_TTL_MS,
     };
     nextEntries.push(entry);

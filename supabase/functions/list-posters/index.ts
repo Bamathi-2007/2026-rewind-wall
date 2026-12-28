@@ -11,6 +11,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers":
     "authorization, apikey, x-client-info, content-type",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Cache-Control": "no-store",
 };
 
 function jsonResponse(data: unknown, status = 200) {
@@ -48,7 +49,7 @@ export default {
         const { data: posters, error: postersError } =
           await ctx.supabaseAdmin
             .from("posters")
-            .select("id, storage_path, theme")
+            .select("id, storage_path, thumbnail_path, theme")
             .eq("approval_status", "approved")
             .order("id", { ascending: true });
 
@@ -60,27 +61,59 @@ export default {
           );
         }
 
-        // Generate temporary URLs for private images.
-        const postersWithUrls = await Promise.all(
-          (posters ?? []).map(async (poster) => {
-            const { data, error } =
-              await ctx.supabaseAdmin.storage
-                .from(BUCKET_NAME)
-                .createSignedUrl(poster.storage_path, SIGNED_URL_EXPIRY);
+        const rows = posters ?? [];
+        if (rows.length === 0) {
+          return jsonResponse({
+            released: true,
+            publicRelease: new Date(MIDNIGHT_IST).toISOString(),
+            posters: [],
+          });
+        }
 
-            if (error) {
-              console.error("Signed URL error:", poster.id, error);
-              throw new Error("Could not generate poster image URL.");
-            }
+        // Batch-generate signed URLs in a single Storage API request.
+        const allPaths: string[] = [];
+        for (const poster of rows) {
+          allPaths.push(poster.storage_path);
+          if (poster.thumbnail_path) {
+            allPaths.push(poster.thumbnail_path);
+          }
+        }
 
-            return {
-              id: poster.id,
-              storagePath: poster.storage_path,
-              theme: poster.theme,
-              imageUrl: data.signedUrl,
-            };
-          })
-        );
+        const { data: signedEntries, error: signedError } =
+          await ctx.supabaseAdmin.storage
+            .from(BUCKET_NAME)
+            .createSignedUrls(allPaths, SIGNED_URL_EXPIRY);
+
+        if (signedError || !signedEntries) {
+          console.error("Batch signed URL error:", signedError);
+          return jsonResponse(
+            { message: "Could not generate poster image URLs." },
+            500
+          );
+        }
+
+        const urlByPath = new Map<string, string>();
+        for (const entry of signedEntries) {
+          if (entry.path && entry.signedUrl && !entry.error) {
+            urlByPath.set(entry.path, entry.signedUrl);
+          }
+        }
+
+        const postersWithUrls = rows.map((poster) => {
+          const imageUrl = urlByPath.get(poster.storage_path);
+          if (!imageUrl) {
+            throw new Error(`Missing signed URL for poster ${poster.id}`);
+          }
+          const thumbnailUrl = (poster.thumbnail_path && urlByPath.get(poster.thumbnail_path)) || imageUrl;
+
+          return {
+            id: poster.id,
+            storagePath: poster.storage_path,
+            theme: poster.theme,
+            imageUrl,
+            thumbnailUrl,
+          };
+        });
 
         return jsonResponse({
           released: true,
