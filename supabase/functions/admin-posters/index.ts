@@ -1,5 +1,6 @@
 import "@supabase/functions-js/edge-runtime.d.ts";
 import { withSupabase } from "@supabase/server";
+import { sendViaGmailApi } from "../_shared/gmailSender.ts";
 
 const BUCKET_NAME = "rewind-posters";
 const ADMIN_EMAIL = "designclub@kpriet.ac.in";
@@ -46,11 +47,38 @@ async function sendAdminNotificationEmail(params: {
   previewUrl: string | null;
   reviewUrl: string;
 }): Promise<{ ok: true; messageId: string | null } | { ok: false; error: string }> {
+  const gmailClientId = Deno.env.get("GMAIL_OAUTH_CLIENT_ID")?.trim();
+  const gmailClientSecret = Deno.env.get("GMAIL_OAUTH_CLIENT_SECRET")?.trim();
+  const gmailRefreshToken = Deno.env.get("GMAIL_REFRESH_TOKEN")?.trim();
+  const gmailSenderEmail = Deno.env.get("GMAIL_SENDER_EMAIL")?.trim();
+
+  if (gmailClientId && gmailClientSecret && gmailRefreshToken) {
+    return await sendViaGmailApi(
+      {
+        clientId: gmailClientId,
+        clientSecret: gmailClientSecret,
+        refreshToken: gmailRefreshToken,
+        senderEmail: gmailSenderEmail || undefined,
+      },
+      {
+        to: ADMIN_EMAIL,
+        posterId: params.posterId,
+        posterName: params.posterName,
+        designerName: params.designerName,
+        theme: params.theme,
+        submittedAt: params.submittedAt,
+        previewUrl: params.previewUrl,
+        reviewUrl: params.reviewUrl,
+      },
+    );
+  }
+
+  // Fallback to Resend until Gmail secrets are configured and Resend removal is approved.
   const apiKey = Deno.env.get("RESEND_API_KEY")?.trim();
   const fromEmail = Deno.env.get("RESEND_FROM_EMAIL")?.trim() || "2026 Rewind Wall <onboarding@resend.dev>";
 
   if (!apiKey) {
-    return { ok: false, error: "RESEND_API_KEY is not configured in Supabase secrets." };
+    return { ok: false, error: "Gmail OAuth secrets are not configured in Supabase secrets." };
   }
 
   const submittedIst = formatIstTimestamp(params.submittedAt);
