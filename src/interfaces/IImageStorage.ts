@@ -1,7 +1,11 @@
+import type { Poster, PosterTheme } from '../models/Poster';
+
 export interface IImageStorage {
-  upload(file: File): Promise<string>;
-
-  getPublicUrl(path: string): string;
-
-  delete(path: string): Promise<void>;
+  upload(
+    file: File,
+    theme: PosterTheme,
+    accessToken: string,
+    posterName?: string,
+    onProgress?: (progress: number) => void,
+  ): Promise<Poster>;
 }

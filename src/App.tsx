@@ -1,122 +1,239 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { LogIn, Plus, Volume2, VolumeX, X } from 'lucide-react';
+import './App.css';
+import PosterUpload from './components/posters/PosterUpload';
+import PosterWall from './components/wall/PosterWall';
+import Countdown, { LiveCountdown } from './components/countdown/Countdown';
+import AuthControl from './components/auth/AuthControl';
+import AdminReviewModal from './components/admin/AdminReviewModal';
+import { useEventState } from './hooks/useEventState';
+import { useAuth } from './hooks/useAuth';
+import { isAdminEmail } from './services/authValidation';
+import { createNewYearMusicPlayer, type NewYearMusicPlayer } from './components/celebration/newYearAudio';
+import kprLogoWhite from './assets/kpr-logo-white.png';
+
+const Celebration = lazy(() => import('./components/celebration/Celebration'));
 
 function App() {
-  const [count, setCount] = useState(0)
+  const { now, phase, timeSynced, uploadsOpen } = useEventState();
+  const { profile, accessToken, loading: authLoading, error: authError, signInWithGoogle, clearError } = useAuth();
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('admin') === 'review',
+  );
+  const [latchedCelebration, setLatchedCelebration] = useState(false);
+  const [unwrapped, setUnwrapped] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [audioNeedsGesture, setAudioNeedsGesture] = useState(false);
+  const addButtonRef = useRef<HTMLButtonElement | null>(null);
+  const musicRef = useRef<NewYearMusicPlayer | null>(null);
+
+  if (phase === 'celebration' && !latchedCelebration && !unwrapped) {
+    setLatchedCelebration(true);
+  }
+  if ((phase === 'upload-open' || phase === 'preparation' || phase === 'countdown') && (latchedCelebration || unwrapped)) {
+    setLatchedCelebration(false);
+    setUnwrapped(false);
+  }
+
+  const celebrationActive = latchedCelebration && !unwrapped;
+  const isAfterMidnight = celebrationActive || phase === 'public-wall';
+  const isAdmin = Boolean(profile && accessToken && isAdminEmail(profile.email));
+  const canUpload = uploadsOpen && Boolean(profile && accessToken);
+  const isUploadModalOpen = uploadOpen && canUpload;
+  const showHeaderAuth = uploadsOpen || isAdmin;
+
+  useEffect(() => {
+    if (!isAfterMidnight) {
+      musicRef.current?.stop();
+      musicRef.current = null;
+      return;
+    }
+
+    const player = createNewYearMusicPlayer();
+    musicRef.current = player;
+    let active = true;
+
+    void player.start().then((started) => {
+      if (active) setAudioNeedsGesture(!started);
+    });
+
+    const unlockOnGesture = () => {
+      void player.start().then((started) => {
+        if (active && started) setAudioNeedsGesture(false);
+      });
+    };
+
+    window.addEventListener('pointerdown', unlockOnGesture, { once: true });
+    return () => {
+      active = false;
+      window.removeEventListener('pointerdown', unlockOnGesture);
+      player.stop();
+      musicRef.current = null;
+    };
+  }, [isAfterMidnight]);
+
+  function handleToggleSound() {
+    const player = musicRef.current;
+    if (!player) return;
+    if (audioNeedsGesture) {
+      void player.start().then((started) => {
+        if (started) {
+          setAudioNeedsGesture(false);
+          setMuted(false);
+          player.setMuted(false);
+        }
+      });
+      return;
+    }
+    const nextMuted = !muted;
+    setMuted(nextMuted);
+    player.setMuted(nextMuted);
+  }
+
+  useEffect(() => {
+    if (!isUploadModalOpen) {
+      addButtonRef.current?.focus();
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setUploadOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isUploadModalOpen]);
+
+  const showLiveCountdown = timeSynced && now !== null && (phase === 'upload-open' || phase === 'preparation') && !celebrationActive;
+  const showFullscreenCountdown = timeSynced && now !== null && phase === 'countdown' && !celebrationActive;
+  const isBlurred = showFullscreenCountdown || celebrationActive;
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <main className="app-shell" id="top">
+
+      <div className={`wall-viewport${isBlurred ? ' is-blurred' : ''}`} inert={isBlurred}>
+        <header className="wall-header">
+          {showHeaderAuth && (
+            <AuthControl onOpenAdmin={isAdmin ? () => setAdminOpen(true) : undefined} />
+          )}
+          <img
+            src={kprLogoWhite}
+            alt="KPR Institute of Engineering and Technology — Learn Beyond"
+            className="kpr-brand-logo"
+            width={1553}
+            height={438}
+          />
+          <h1 className="main-title">
+            <span className="title-year">2026</span> REWIND WALL
+          </h1>
+
+          {uploadsOpen && authError && (
+            <div className="auth-error-banner" role="alert">
+              <span>{authError}</span>
+              <button type="button" onClick={clearError} aria-label="Dismiss sign-in notice">
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {showLiveCountdown && now && <LiveCountdown now={now} />}
+
+          {timeSynced && phase === 'preparation' && (
+            <p className="phase-pill">Uploads closed · Wall locks at 11 PM IST</p>
+          )}
+        </header>
+
+        <div className="wall-stage">
+          <PosterWall phase={phase} refreshKey={refreshKey} />
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
+
+        <footer className="site-footer">
+          <span>2026 Rewind Wall</span>
+          <span>December 31, 2026 · IST</span>
+        </footer>
+      </div>
+
+      {canUpload && !isBlurred && (
+        <button
+          ref={addButtonRef}
+          type="button"
+          className="floating-add-btn"
+          onClick={() => setUploadOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={uploadOpen}
+        >
+          <Plus size={18} strokeWidth={2.5} aria-hidden="true" />
+          <span>Add to Wall</span>
+        </button>
+      )}
+
+      {uploadsOpen && !canUpload && !authLoading && !isBlurred && (
         <button
           type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
+          className="floating-add-btn"
+          onClick={() => void signInWithGoogle()}
         >
-          Count is {count}
+          <LogIn size={17} strokeWidth={2.4} aria-hidden="true" />
+          <span>Sign in with Google</span>
         </button>
-      </section>
+      )}
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
+      {isUploadModalOpen && !isBlurred && (
+        <div
+          className="upload-modal-backdrop"
+          role="presentation"
+          onClick={() => setUploadOpen(false)}
+        >
+          <div
+            className="upload-modal-shell"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add poster to memory wall"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <PosterUpload
+              onClose={() => setUploadOpen(false)}
+              onUploaded={() => {
+                // Pending submissions stay hidden from public wall until Admin approves.
+              }}
+            />
+          </div>
         </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+      )}
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      {adminOpen && isAdmin && !isBlurred && (
+        <AdminReviewModal
+          onClose={() => setAdminOpen(false)}
+          onWallUpdated={() => setRefreshKey((value) => value + 1)}
+        />
+      )}
+
+      {showFullscreenCountdown && now && <Countdown now={now} />}
+
+      {celebrationActive && (
+        <Suspense fallback={null}>
+          <Celebration
+            onUnwrap={() => {
+              setUnwrapped(true);
+              setLatchedCelebration(false);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {isAfterMidnight && (
+        <button
+          type="button"
+          className="celebration-sound-btn"
+          onClick={handleToggleSound}
+          aria-label={muted || audioNeedsGesture ? 'Play New Year song' : 'Mute New Year song'}
+        >
+          {muted || audioNeedsGesture ? <VolumeX size={16} aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}
+          <span>{audioNeedsGesture ? 'Play New Year Song' : muted ? 'Sound Off' : 'New Year Song'}</span>
+        </button>
+      )}
+    </main>
+  );
 }
 
-export default App
+export default App;
