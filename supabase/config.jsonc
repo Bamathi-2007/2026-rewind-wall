@@ -526,12 +526,6 @@
       "verify_jwt": false,
       "import_map": "./functions/admin-posters/deno.json",
       "entrypoint": "./functions/admin-posters/index.ts"
-    },
-    "gmail-oauth": {
-      "enabled": true,
-      "verify_jwt": false,
-      "import_map": "./functions/gmail-oauth/deno.json",
-      "entrypoint": "./functions/gmail-oauth/index.ts"
     }
   }
 }

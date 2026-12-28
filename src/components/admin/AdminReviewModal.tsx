@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Eye, Mail, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { Check, Eye, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { isAdminEmail } from '../../services/authValidation';
 import {
@@ -7,7 +7,6 @@ import {
   filterSubmissions,
   formatIstTimestamp,
   moderateSubmission,
-  retryAdminEmail,
   type AdminSubmission,
   type ApprovalStatus,
 } from '../../services/adminModeration';
@@ -101,20 +100,6 @@ export default function AdminReviewModal({ onClose, onWallUpdated }: AdminReview
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : `Could not ${action} poster.`);
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleRetryEmail(posterId: string) {
-    if (!accessToken || busyId) return;
-    setBusyId(posterId);
-    setError('');
-    try {
-      await retryAdminEmail(accessToken, posterId);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not resend admin email.');
     } finally {
       setBusyId(null);
     }
@@ -216,10 +201,6 @@ export default function AdminReviewModal({ onClose, onWallUpdated }: AdminReview
                     Reviewed: {formatIstTimestamp(item.reviewedAt)} ({item.reviewedByEmail || 'Admin'})
                   </p>
                 )}
-                <p className="admin-subtext">
-                  Email alert: <strong>{item.adminEmailStatus}</strong>
-                  {item.adminEmailError ? ` (${item.adminEmailError})` : ''}
-                </p>
               </div>
 
               <div className="admin-actions">
@@ -244,17 +225,6 @@ export default function AdminReviewModal({ onClose, onWallUpdated }: AdminReview
                       <span>Reject</span>
                     </button>
                   </>
-                )}
-                {item.adminEmailStatus === 'failed' && (
-                  <button
-                    type="button"
-                    className="admin-retry-email-btn"
-                    disabled={busyId === item.id}
-                    onClick={() => void handleRetryEmail(item.id)}
-                  >
-                    <Mail size={13} aria-hidden="true" />
-                    <span>Retry Email</span>
-                  </button>
                 )}
               </div>
             </article>

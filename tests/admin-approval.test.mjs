@@ -29,8 +29,6 @@ test('filters submissions by approval status cleanly', () => {
       submittedAt: '2026-12-31T16:25:00.000Z',
       reviewedAt: null,
       reviewedByEmail: null,
-      adminEmailStatus: 'sent',
-      adminEmailError: null,
       previewUrl: 'https://example.com/1',
     },
     {
@@ -42,8 +40,6 @@ test('filters submissions by approval status cleanly', () => {
       submittedAt: '2026-12-31T16:20:00.000Z',
       reviewedAt: '2026-12-31T17:00:00.000Z',
       reviewedByEmail: 'designclub@kpriet.ac.in',
-      adminEmailStatus: 'sent',
-      adminEmailError: null,
       previewUrl: 'https://example.com/2',
     },
     {
@@ -55,8 +51,6 @@ test('filters submissions by approval status cleanly', () => {
       submittedAt: '2026-12-31T16:10:00.000Z',
       reviewedAt: '2026-12-31T17:05:00.000Z',
       reviewedByEmail: 'designclub@kpriet.ac.in',
-      adminEmailStatus: 'failed',
-      adminEmailError: 'Timeout',
       previewUrl: 'https://example.com/3',
     },
   ];

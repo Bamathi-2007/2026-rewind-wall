@@ -149,7 +149,7 @@ function App() {
 
         <footer className="site-footer">
           <span>2026 Rewind Wall</span>
-          <span>December 31, 2026 · IST</span>
+          <span>KPR Institution of Engineering and Technology</span>
         </footer>
       </div>
 

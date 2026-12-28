@@ -1,7 +1,6 @@
 import type { PosterTheme } from '../models/Poster.ts';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
-export type EmailNotificationStatus = 'pending' | 'sent' | 'failed';
 
 export interface AdminSubmission {
   id: string;
@@ -12,8 +11,6 @@ export interface AdminSubmission {
   submittedAt: string;
   reviewedAt: string | null;
   reviewedByEmail: string | null;
-  adminEmailStatus: EmailNotificationStatus;
-  adminEmailError: string | null;
   previewUrl: string;
 }
 
@@ -76,8 +73,4 @@ export async function moderateSubmission(
   action: 'approve' | 'reject',
 ): Promise<void> {
   await callAdminPosters(accessToken, { action, posterId });
-}
-
-export async function retryAdminEmail(accessToken: string, posterId: string): Promise<void> {
-  await callAdminPosters(accessToken, { action: 'retry-email', posterId });
 }
